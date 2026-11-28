@@ -5,8 +5,8 @@ import pytest
 
 from src.calibration import calibrate_scenario
 from src.data_loader import Holdings
-from src.prices import (download_prices, get_holding_prices, load_proxy_map, prices_for_holdings,
-                        resolve_price_tickers, write_proxy_template)
+from src.prices import (backfill_history, download_prices, get_holding_prices, load_proxy_map,
+                        prices_for_holdings, resolve_price_tickers, write_proxy_template)
 
 
 def holdings(tickers, sectors=None):
@@ -90,3 +90,12 @@ def test_end_to_end_holdings_to_calibration(tmp_path):
     assert mapping["GCZ6"] == "GC=F"
     cal = calibrate_scenario(prices, "normal")
     assert cal.tickers == h.tickers and cal.corr.shape == (3, 3)
+
+def test_failed_download_is_not_saved_and_is_retried_next_time(tmp_path):
+    cache = tmp_path / "prices.csv"
+    with pytest.raises(ValueError, match="WMT"):
+        download_prices(["MU", "WMT"], cache=cache, downloader=FakeDownloader(missing={"WMT"}))
+    assert "WMT" not in pd.read_csv(cache, index_col=0).columns       # the empty column was not saved
+    fake = FakeDownloader()
+    prices = download_prices(["MU", "WMT"], cache=cache, downloader=fake)
+    assert fake.calls == [["WMT"]] and prices["WMT"].notna().all()  # only WMT was downloaded again
