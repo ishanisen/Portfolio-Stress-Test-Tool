@@ -11,6 +11,11 @@ How each holding gets its price ticker, first match wins:
     3. an FX pair such as GBP/CAD -> GBPCAD=X
     4. a bond (sector Credit, Govt Bond, Rates, ...) -> no guess: it needs a proxy map row
     5. anything else is a stock, and its own ticker is used
+
+History proxies: a holding that was not trading during a crisis window (Moderna in 2008) can
+borrow the daily moves of something similar that was (a health care ETF) for the dates before
+its own history starts. Put the stand-in in the proxy map's optional history_proxy column.
+The holding's own prices are always used for every day it actually traded.
 """
 import re
 import warnings
@@ -39,6 +44,37 @@ def load_proxy_map(path):
     df = pd.read_csv(path, dtype=str).fillna("")
     df.columns = [c.strip().lower() for c in df.columns]
     return {h.strip().upper(): p.strip() for h, p in zip(df["holding"], df["price_ticker"]) if h.strip() and p.strip()}
+
+
+def load_history_proxies(path):
+    """{holding: history_proxy} from the proxy map's optional history_proxy column."""
+    path = Path(path)
+    if not path.exists():
+        return {}
+    df = pd.read_csv(path, dtype=str).fillna("")
+    df.columns = [c.strip().lower() for c in df.columns]
+    if "history_proxy" not in df.columns:
+        return {}
+    return {h.strip().upper(): p.strip() for h, p in zip(df["holding"], df["history_proxy"])
+            if h.strip() and p.strip()}
+
+
+def backfill_history(series, proxy):
+    """Extend a price series back in time using the proxy's daily moves.
+
+    Before the series' first price, each day's value is the first real price scaled by how
+    far the proxy moved: real_first * proxy[day] / proxy[first day]. Real prices are untouched.
+    """
+    first = series.first_valid_index()
+    if first is None:
+        return series
+    ref = proxy.loc[:first].dropna()
+    if ref.empty:
+        return series
+    out = series.copy()
+    before = (out.index < first) & proxy.notna().to_numpy()
+    out[before] = series[first] * proxy[before] / ref.iloc[-1]
+    return out
 
 
 def _rule(ticker, sector, proxy_map):
@@ -80,22 +116,30 @@ def write_proxy_template(holdings, path, proxy_map=None):
     """
     path = Path(path)
     existing = load_proxy_map(path) if proxy_map is None else proxy_map
+    history = load_history_proxies(path)
     rows = []
     for t, s in zip(holdings.tickers, holdings.sectors):
         price_ticker, how = _rule(t, s, existing)
-        rows.append({"holding": t, "price_ticker": price_ticker or "", "note": how})
+        rows.append({"holding": t, "price_ticker": price_ticker or "",
+                     "history_proxy": history.get(t, ""), "note": how})
     if path.exists():                                # keep rows for holdings not in this portfolio
         old = pd.read_csv(path, dtype=str).fillna("")
         old.columns = [c.strip().lower() for c in old.columns]
         rows += [r for r in old.to_dict("records") if r["holding"].upper() not in set(holdings.tickers)]
     path.parent.mkdir(parents=True, exist_ok=True)
-    pd.DataFrame(rows, columns=["holding", "price_ticker", "note"]).to_csv(path, index=False)
+    pd.DataFrame(rows, columns=["holding", "price_ticker", "history_proxy", "note"]).to_csv(path, index=False)
     return sum(r["price_ticker"] == "" for r in rows)
 
 
 def _yfinance_download(tickers, start, end):
+    import tempfile
     import yfinance as yf                            # imported here so tests never need the network
-    data = yf.download(list(tickers), start=start, end=end, auto_adjust=True, progress=False)["Close"]
+    # yfinance keeps a small cache database. Inside a OneDrive folder, and with several downloads
+    # at once, Windows can lock it ("database is locked"), so keep it in the temp folder and
+    # download one ticker at a time.
+    yf.set_tz_cache_location(str(Path(tempfile.gettempdir()) / "yfinance-cache"))
+    data = yf.download(list(tickers), start=start, end=end, auto_adjust=True, progress=False,
+                       threads=False)["Close"]
     if isinstance(data, pd.Series):
         data = data.to_frame(tickers[0])
     return data
@@ -113,9 +157,11 @@ def download_prices(tickers, start="1999-01-01", end=None, cache=None, downloade
     saved = pd.DataFrame()
     if cache and Path(cache).exists():
         saved = pd.read_csv(cache, index_col=0, parse_dates=True)
-    need = [t for t in tickers if t not in saved.columns]
+    # a ticker saved with no prices (a failed download) counts as missing, so it is tried again
+    need = [t for t in tickers if t not in saved.columns or saved[t].count() == 0]
     if need:
-        new = downloader(need, start, end)
+        new = downloader(need, start, end).dropna(axis=1, how="all")   # never save an empty column
+        saved = saved.drop(columns=[t for t in need if t in saved.columns])
         saved = new if saved.empty else saved.join(new, how="outer")
         if cache:
             Path(cache).parent.mkdir(parents=True, exist_ok=True)
@@ -145,7 +191,19 @@ def prices_for_holdings(holdings, prices, mapping):
 
 def get_holding_prices(holdings, proxy_map_path="data/proxy_map.csv",
                        cache="data/prices/prices.csv", start="1999-01-01", downloader=None):
-    """Everything in one call: resolve tickers, download (or reuse) prices, one column per holding."""
+    """Everything in one call: resolve tickers, download (or reuse) prices, one column per holding.
+
+    Holdings with a history_proxy in the proxy map are extended back in time with it, and a
+    warning says which ones, from what date, so the methodology stays visible.
+    """
     mapping = resolve_price_tickers(holdings, load_proxy_map(proxy_map_path))
-    prices = download_prices(sorted(set(mapping.values())), start=start, cache=cache, downloader=downloader)
-    return prices_for_holdings(holdings, prices, mapping), mapping
+    history = {h: p for h, p in load_history_proxies(proxy_map_path).items() if h in mapping}
+    tickers = sorted(set(mapping.values()) | set(history.values()))
+    prices = download_prices(tickers, start=start, cache=cache, downloader=downloader)
+    out = prices_for_holdings(holdings, prices, mapping)
+    for h, proxy in history.items():
+        first = out[h].first_valid_index()
+        out[h] = backfill_history(out[h], prices[proxy])
+        if first is not None and out[h].first_valid_index() < first:
+            warnings.warn(f"{h}: before {first.date()} its prices follow {proxy} (history proxy).")
+    return out, mapping

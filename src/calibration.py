@@ -10,6 +10,9 @@ import numpy as np
 import pandas as pd
 from sklearn.covariance import LedoitWolf
 
+import warnings
+from dataclasses import dataclass
+
 TRADING_DAYS = 252
 
 # Crisis windows (peak to trough of the S&P 500). "normal" uses the most recent years of data.
@@ -66,6 +69,15 @@ def calibrate(prices, start=None, end=None, drift="zero", shrink=True, min_obs=2
             f"Not enough price history in this window for: {missing}. "
             "Map them to a proxy (an index or comparable ETF) before calibrating."
         )
+        # Only days on which every holding has a price are used, so one holding that starts trading
+    # part-way through the window shortens it for everyone. Say so, naming the holding.
+    starts = window.apply(lambda col: col.first_valid_index())
+    late = starts[starts > window.index[0] + pd.Timedelta(days=30)]
+    if len(late):
+        names = ", ".join(f"{t} (from {d.date()})" for t, d in late.items())
+        warnings.warn(f"Window {window.index[0].date()} to {window.index[-1].date()} is shortened because "
+                      f"these holdings start trading later: {names}. Give them a history proxy to use "
+                      "the full window.")
     rets = daily_log_returns(window).dropna(how="any")
     if len(rets) < min_obs:
         raise ValueError(f"Only {len(rets)} overlapping daily returns in this window (need {min_obs}).")

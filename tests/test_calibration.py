@@ -74,3 +74,10 @@ def test_normal_scenario_uses_recent_years_and_feeds_simulate():
     assert cal.n_obs <= 2 * 262
     paths = simulate([0.5, -0.2], cal.mu, cal.sigma, cal.corr, days=20, n_sims=50)
     assert paths.shape == (50, 21)
+
+def test_warns_when_a_late_starting_holding_shortens_the_window():
+    prices = make_prices(n_days=600)
+    prices.loc[prices.index[:500], "BBB"] = np.nan          # BBB starts trading 500 days in
+    with pytest.warns(UserWarning, match="BBB"):
+        cal = calibrate(prices)
+    assert cal.n_obs < 100
