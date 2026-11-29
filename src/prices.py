@@ -108,6 +108,24 @@ def resolve_price_tickers(holdings, proxy_map=None):
     return out
 
 
+def proxy_rows(holdings, proxy_map_path, proxy_map=None):
+    """One row per holding: holding, price_ticker, history_proxy and note (how the price
+    ticker was chosen, or "NEEDS A PROXY ..."). Reads the proxy map but never writes it."""
+    existing = load_proxy_map(proxy_map_path) if proxy_map is None else proxy_map
+    history = load_history_proxies(proxy_map_path)
+    rows = []
+    for t, s in zip(holdings.tickers, holdings.sectors):
+        price_ticker, how = _rule(t, s, existing)
+        rows.append({"holding": t, "price_ticker": price_ticker or "",
+                     "history_proxy": history.get(t, ""), "note": how})
+    return rows
+
+
+def auto_price_ticker(ticker, sector):
+    """The price ticker the built-in rules give a holding, ignoring the proxy map (or None)."""
+    return _rule(ticker, sector, {})[0]
+
+
 def write_proxy_template(holdings, path, proxy_map=None):
     """Write the proxy map CSV listing every holding and how its price ticker is chosen.
 
@@ -115,13 +133,7 @@ def write_proxy_template(holdings, path, proxy_map=None):
     price_ticker and the note "NEEDS A PROXY". Returns how many still need filling in.
     """
     path = Path(path)
-    existing = load_proxy_map(path) if proxy_map is None else proxy_map
-    history = load_history_proxies(path)
-    rows = []
-    for t, s in zip(holdings.tickers, holdings.sectors):
-        price_ticker, how = _rule(t, s, existing)
-        rows.append({"holding": t, "price_ticker": price_ticker or "",
-                     "history_proxy": history.get(t, ""), "note": how})
+    rows = proxy_rows(holdings, path, proxy_map)
     if path.exists():                                # keep rows for holdings not in this portfolio
         old = pd.read_csv(path, dtype=str).fillna("")
         old.columns = [c.strip().lower() for c in old.columns]

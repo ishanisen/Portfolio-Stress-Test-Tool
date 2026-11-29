@@ -1,0 +1,25 @@
+holding,price_ticker,history_proxy,note
+WSP.TO,WSP.TO,XLI,Yahoo history starts 2014; US industrials ETF before that
+MRNA,MRNA,XLV,IPO Dec 2018; US health care ETF before that
+ENS,ENS,XLI,IPO Aug 2004; US industrials ETF before that
+KSPI,KSPI,VEIEX,US listing Jan 2024; Vanguard emerging markets fund before that
+NFLX,NFLX,XLY,IPO May 2002; US consumer discretionary ETF before that
+T 4.75 09/30/28,SHY,VFISX,Short Treasury: 1-3y Treasury ETF; Vanguard short-term Treasury fund before 2002
+MDACN 6.5 08/05/…,HYG,VWEHX,High yield: HY corporate ETF; Vanguard HY fund before 2007
+TNZCN 12 11/14/29,HYG,VWEHX,High yield: HY corporate ETF; Vanguard HY fund before 2007
+MCDIF 10.5 07/16/…,HYG,VWEHX,High yield: HY corporate ETF; Vanguard HY fund before 2007
+CRWV 9.75 10/01/31,HYG,VWEHX,High yield: HY corporate ETF; Vanguard HY fund before 2007
+BMW 5 01/24/28,LQD,VWESX,Investment grade: IG corporate ETF; Vanguard long-term IG fund before 2002
+VW 3.3 03/22/33,LQD,VWESX,Investment grade: IG corporate ETF; Vanguard long-term IG fund before 2002
+BYDCOL 1.72 05/08/…,LQD,VWESX,Investment grade (check: could be a convertible): IG corporate ETF; Vanguard IG fund before 2002
+ORCL 6.9 11/09/52,VWESX,,Long-duration investment grade: Vanguard long-term IG fund
+IREN 1 06/01/33,CWB,FCVSX,Convertible: convertibles ETF; Fidelity convertible fund before 2009
+IREN 0.25 06/01/32,CWB,FCVSX,Convertible: convertibles ETF; Fidelity convertible fund before 2009
+MTH 1.75 05/15/28,CWB,FCVSX,Convertible: convertibles ETF; Fidelity convertible fund before 2009
+ALM 2.25 07/01/31,CWB,FCVSX,Convertible: convertibles ETF; Fidelity convertible fund before 2009
+KEEL 1.375 01/15/31,CWB,FCVSX,Convertible: convertibles ETF; Fidelity convertible fund before 2009
+SNOW 0 10/15/31,CWB,FCVSX,Convertible: convertibles ETF; Fidelity convertible fund before 2009
+ATRO 0 01/15/31,CWB,FCVSX,Convertible: convertibles ETF; Fidelity convertible fund before 2009
+PCG 4.25 12/01/27,CWB,FCVSX,Convertible: convertibles ETF; Fidelity convertible fund before 2009
+ATEN 2.75 04/01/30,CWB,FCVSX,Convertible: convertibles ETF; Fidelity convertible fund before 2009
+CMS 3.125 05/01/31,CWB,FCVSX,Convertible: convertibles ETF; Fidelity convertible fund before 2009

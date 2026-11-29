@@ -34,6 +34,8 @@ from src.simulation import simulate
 SCENARIOS = ["normal", "dotcom", "gfc", "covid"]
 SCENARIO_LABELS = {"normal": "normal-market", "dotcom": "dot-com crash",
                    "gfc": "2008 financial crisis", "covid": "COVID crash"}
+PORTFOLIO_LABELS = {"long_short": "Long/Short Equity", "commodities": "Commodities",
+                    "global_macro": "Global Macro"}
 
 # Every scenario uses the same horizon by default, so the results can be compared side by
 # side. One month also keeps crisis volatility realistic: no crisis lasts a full year at its peak.
@@ -116,17 +118,43 @@ def run_stress_test(trade_log, scenario="normal", horizon_days=None, n_sims=10_0
     """
     if scenario not in SCENARIOS:
         raise ValueError(f"unknown scenario {scenario!r}; choose from {SCENARIOS}")
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        holdings, report = load_trade_log(find_trade_log(trade_log), fx_to_cad=fx_to_cad,
+                                          exclude_ids=set(exclude_ids), as_of=as_of)
+    return run_holdings(holdings, scenario, portfolio=report.fund, as_of=report.as_of,
+                        skipped_rows=report.skipped,
+                        load_warnings=report.warnings + _messages(caught),
+                        horizon_days=horizon_days, n_sims=n_sims, seed=seed, proxy_map=proxy_map,
+                        price_cache=price_cache, downloader=downloader,
+                        histogram_bins=histogram_bins, drift=drift)
+
+
+def _messages(caught):
+    """Warning texts worth showing. openpyxl's notes about Excel features it cannot read
+    (conditional formatting, data validation) say nothing about the portfolio, so drop them."""
+    return [str(w.message) for w in caught if "extension is not supported" not in str(w.message)]
+
+
+def run_holdings(holdings, scenario="normal", portfolio="custom", portfolio_label=None, as_of=None,
+                 skipped_rows=(), load_warnings=(), horizon_days=None, n_sims=10_000, seed=42,
+                 proxy_map="data/proxy_map.csv", price_cache="data/prices/prices.csv",
+                 downloader=None, histogram_bins=50, drift="zero"):
+    """Run an already-loaded Holdings object through one scenario (see run_stress_test).
+
+    This is how a holdings CSV (load_holdings) is stress tested: it has no trade log, so
+    portfolio and portfolio_label name it, and as_of defaults to today.
+    """
+    if scenario not in SCENARIOS:
+        raise ValueError(f"unknown scenario {scenario!r}; choose from {SCENARIOS}")
     horizon = int(horizon_days or DEFAULT_HORIZON_DAYS[scenario])
 
     with warnings.catch_warnings(record=True) as caught:     # keep warnings for the dashboard
         warnings.simplefilter("always")
-        holdings, report = load_trade_log(find_trade_log(trade_log), fx_to_cad=fx_to_cad,
-                                          exclude_ids=set(exclude_ids), as_of=as_of)
         prices, mapping = get_holding_prices(holdings, proxy_map_path=proxy_map,
                                              cache=price_cache, downloader=downloader)
         cal = calibrate_scenario(prices, scenario, drift=drift)
-    run_warnings = report.warnings + [str(w.message) for w in caught
-                                      if "Conditional Formatting" not in str(w.message)]
+    run_warnings = list(load_warnings) + _messages(caught)
 
     paths = simulate(holdings.weights, cal.mu, cal.sigma, cal.corr,
                      days=horizon, n_sims=n_sims, seed=seed)
@@ -136,16 +164,15 @@ def run_stress_test(trade_log, scenario="normal", horizon_days=None, n_sims=10_0
     counts, edges = np.histogram(paths[:, -1], bins=histogram_bins)
 
     results = {
-        "portfolio": report.fund,
-        "portfolio_label": {"long_short": "Long/Short Equity", "commodities": "Commodities",
-                            "global_macro": "Global Macro"}[report.fund],
+        "portfolio": portfolio,
+        "portfolio_label": portfolio_label or PORTFOLIO_LABELS.get(portfolio, portfolio),
         "scenario": scenario,
         "scenario_label": SCENARIO_LABELS[scenario],
         "horizon_days": horizon,
         "drift": drift,
         "n_sims": n_sims,
         "seed": seed,
-        "as_of": report.as_of,
+        "as_of": str(as_of or datetime.now().date()),
         "run_at": datetime.now().isoformat(timespec="seconds"),
         "headline": headline(scenario, horizon, metrics),
         "calibration": {"start": cal.start, "end": cal.end, "n_obs": cal.n_obs},
@@ -161,7 +188,7 @@ def run_stress_test(trade_log, scenario="normal", horizon_days=None, n_sims=10_0
         "bands": {"percentiles": [5, 25, 50, 75, 95], "values": bands},
         "final_pnl_histogram": {"edges": edges, "counts": counts},
         "correlation": {"labels": holdings.tickers, "matrix": cal.corr},
-        "skipped_rows": report.skipped,
+        "skipped_rows": list(skipped_rows),
         "warnings": run_warnings,
     }
     return _clean_numbers(results)
