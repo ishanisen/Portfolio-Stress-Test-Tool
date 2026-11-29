@@ -267,9 +267,12 @@ def _detect_fund(columns):
 
 def read_fund_parameters(path):
     """The 'Fund Parameters' sheet as {label: value}. Empty for CSV files."""
-    if not _is_excel(path) or "Fund Parameters" not in pd.ExcelFile(path).sheet_names:
+    if not _is_excel(path):
         return {}
-    raw = pd.read_excel(path, sheet_name="Fund Parameters", header=None, dtype=object)
+    with pd.ExcelFile(path) as book:                 # closed afterwards, so Excel can save the file
+        if "Fund Parameters" not in book.sheet_names:
+            return {}
+        raw = pd.read_excel(book, sheet_name="Fund Parameters", header=None, dtype=object)
     out = {}
     for _, r in raw.iterrows():
         if len(r) >= 2 and isinstance(_clean(r.iloc[0]), str) and _clean(r.iloc[1]) is not None:
